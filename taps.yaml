@@ -1,10 +1,10 @@
-# Skill roots, searched in order; first root wins name collisions.
-# Add per-company overlays here (they stay in their own repos).
+# Skill roots, searched in order; first root wins name collisions and is
+# where register_skill writes. Relative paths resolve against this file.
+# Standalone use of the template: this file works as-is.
+# Wrapper-repo use: copy taps.yaml to your wrapper root, list your own
+# skills/ first, then the template's roots (see README).
 roots:
-  - /Users/dylansnow/Work/skills-core/skills
-  # - /Users/dylansnow/Work/dealright/skills
-  # - /Users/dylansnow/Work/varangian/skills
-  # vendored upstreams (read-only, pinned; core/overlays win collisions)
-  - /Users/dylansnow/Work/skills-core/vendor/anthropic-skills
-  - /Users/dylansnow/Work/skills-core/vendor/superpowers-skills
-  - /Users/dylansnow/Work/skills-core/vendor/business-skills
+  - skills
+  - vendor/anthropic-skills
+  - vendor/superpowers-skills
+  - vendor/business-skills

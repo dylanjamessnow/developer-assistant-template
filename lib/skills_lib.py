@@ -15,8 +15,25 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-INDEX_DB = REPO_ROOT / ".index" / "skills.db"
+REPO_ROOT = Path(__file__).resolve().parent.parent  # the engine (template) repo
+
+
+def _find_home() -> Path:
+    """The assistant home: where taps.yaml and the personal skills/ live.
+    Resolution: $SKILLS_HOME, else the first of cwd-and-parents containing a
+    taps.yaml (so running from a wrapper repo just works), else the engine
+    repo itself (standalone mode)."""
+    env = os.environ.get("SKILLS_HOME")
+    if env:
+        return Path(env).resolve()
+    for p in [Path.cwd(), *Path.cwd().parents]:
+        if (p / "taps.yaml").exists():
+            return p
+    return REPO_ROOT
+
+
+HOME_DIR = _find_home()
+INDEX_DB = HOME_DIR / ".index" / "skills.db"
 DEFAULT_TIMEOUT = 120
 
 
@@ -32,8 +49,8 @@ class Skill:
 
     @property
     def source(self) -> str:
-        """'core' for this repo's skills, else the tap root's dir name."""
-        return "core" if self.root == REPO_ROOT / "skills" else self.root.name
+        """'core' for the first (personal) root's skills, else the root's dir name."""
+        return "core" if self.root == load_roots()[0] else self.root.name
 
     @property
     def entrypoint(self) -> Path:
@@ -71,18 +88,26 @@ def _parse_frontmatter(text: str) -> dict:
 
 
 def load_roots(taps_file: Path | None = None) -> list[Path]:
-    """Skill roots from taps.yaml: one 'path' per line under 'roots:'."""
-    taps = taps_file or REPO_ROOT / "taps.yaml"
+    """Skill roots from taps.yaml: one '- path' per line under 'roots:'.
+    Relative paths resolve against the taps.yaml location. First root is
+    where register() writes (the personal skills root, by convention)."""
+    taps = taps_file or HOME_DIR / "taps.yaml"
+    if not taps.exists():
+        taps = REPO_ROOT / "taps.yaml"
     roots: list[Path] = []
     if taps.exists():
         for line in taps.read_text().splitlines():
             line = line.strip()
             if line.startswith("- "):
-                p = Path(os.path.expanduser(line[2:].strip())).resolve()
+                raw = os.path.expanduser(line[2:].strip())
+                p = Path(raw)
+                if not p.is_absolute():
+                    p = taps.parent / p
+                p = p.resolve()
                 if p.is_dir():
                     roots.append(p)
     if not roots:
-        roots = [REPO_ROOT / "skills"]
+        roots = [HOME_DIR / "skills"] if (HOME_DIR / "skills").is_dir() else [REPO_ROOT / "skills"]
     return roots
 
 
@@ -233,7 +258,7 @@ def register(name: str, skill_md: str, script: str, test: str) -> dict:
         return {"ok": False, "error": f"skill exists: {name} (use a new name or deprecate first)"}
     if "---" not in skill_md or "description:" not in skill_md:
         return {"ok": False, "error": "SKILL.md must have frontmatter with a description"}
-    dest = REPO_ROOT / "skills" / name
+    dest = load_roots()[0] / name
     (dest / "scripts").mkdir(parents=True)
     (dest / "SKILL.md").write_text(skill_md)
     (dest / "scripts" / "main.py").write_text(script)
