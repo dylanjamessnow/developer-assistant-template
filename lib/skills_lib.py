@@ -31,6 +31,11 @@ class Skill:
     deprecated: bool = False
 
     @property
+    def source(self) -> str:
+        """'core' for this repo's skills, else the tap root's dir name."""
+        return "core" if self.root == REPO_ROOT / "skills" else self.root.name
+
+    @property
     def entrypoint(self) -> Path:
         return self.path / "scripts" / "main.py"
 
@@ -40,15 +45,28 @@ class Skill:
 
 
 def _parse_frontmatter(text: str) -> dict:
-    """Minimal ----delimited 'key: value' frontmatter parser (no pyyaml)."""
+    """Minimal ----delimited frontmatter parser (no pyyaml). Handles quoted
+    values and folded/literal scalars (>, >-, |, |-) common in vendor repos."""
     m = re.match(r"\A---\s*\n(.*?)\n---\s*\n", text, re.DOTALL)
     if not m:
         return {}
-    out = {}
-    for line in m.group(1).splitlines():
-        if ":" in line:
-            k, v = line.split(":", 1)
-            out[k.strip()] = v.strip()
+    out: dict[str, str] = {}
+    lines = m.group(1).splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        if not line or line.startswith((" ", "\t", "#")) or ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        v = v.strip()
+        if v in (">", ">-", "|", "|-"):
+            block = []
+            while i < len(lines) and (not lines[i] or lines[i].startswith((" ", "\t"))):
+                block.append(lines[i].strip())
+                i += 1
+            v = " ".join(b for b in block if b)
+        out[k.strip()] = v.strip("'\"")
     return out
 
 
@@ -72,10 +90,11 @@ def scan(roots: list[Path] | None = None) -> list[Skill]:
     skills: list[Skill] = []
     seen: set[str] = set()
     for root in roots or load_roots():
-        for skill_md in sorted(root.glob("*/SKILL.md")):
-            if skill_md.parent.name.startswith("_"):
-                continue  # templates
-            fm = _parse_frontmatter(skill_md.read_text())
+        for skill_md in sorted(root.rglob("SKILL.md")):
+            rel_parts = skill_md.relative_to(root).parts
+            if any(p.startswith((".", "_")) or p == "node_modules" for p in rel_parts):
+                continue  # templates, hidden dirs, junk
+            fm = _parse_frontmatter(skill_md.read_text(errors="replace"))
             name = fm.get("name") or skill_md.parent.name
             if name in seen:
                 continue  # first root wins collisions
@@ -99,12 +118,17 @@ def build_index(roots: list[Path] | None = None) -> int:
     db = sqlite3.connect(INDEX_DB)
     db.execute("DROP TABLE IF EXISTS skills")
     db.execute(
-        "CREATE VIRTUAL TABLE skills USING fts5(name, description, tags, path UNINDEXED)"
+        "CREATE VIRTUAL TABLE skills USING fts5("
+        "name, description, tags, path UNINDEXED, source UNINDEXED, has_script UNINDEXED)"
     )
     skills = [s for s in scan(roots) if not s.deprecated]
     db.executemany(
-        "INSERT INTO skills VALUES (?, ?, ?, ?)",
-        [(s.name, s.description, " ".join(s.tags), str(s.path)) for s in skills],
+        "INSERT INTO skills VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (s.name, s.description, " ".join(s.tags), str(s.path), s.source,
+             int(s.entrypoint.exists()))
+            for s in skills
+        ],
     )
     db.commit()
     db.close()
@@ -121,13 +145,16 @@ def search(query: str, limit: int = 8) -> list[dict]:
         return []
     fts = " OR ".join(terms)
     rows = db.execute(
-        "SELECT name, description, tags, path, bm25(skills) AS score "
+        "SELECT name, description, tags, path, source, has_script, bm25(skills) AS score "
         "FROM skills WHERE skills MATCH ? ORDER BY score LIMIT ?",
         (fts, limit),
     ).fetchall()
     db.close()
     return [
-        {"name": r[0], "description": r[1], "tags": r[2], "path": r[3], "score": round(r[4], 3)}
+        {
+            "name": r[0], "description": r[1], "tags": r[2], "path": r[3],
+            "source": r[4], "has_script": bool(r[5]), "score": round(r[6], 3),
+        }
         for r in rows
     ]
 

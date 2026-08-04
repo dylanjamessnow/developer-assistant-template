@@ -30,7 +30,8 @@ def main() -> int:
 
     if cmd == "search":
         for hit in lib.search(" ".join(rest)):
-            print(f"{hit['name']:24} {hit['description']}")
+            desc = hit["description"][:110]
+            print(f"{hit['name']:28} [{hit['source']}] {desc}")
         return 0
 
     if cmd == "show":
@@ -50,7 +51,10 @@ def main() -> int:
         return 0 if result["ok"] else 1
 
     if cmd == "test":
-        names = [s.name for s in lib.scan()] if rest == ["--all"] else rest
+        if rest == ["--all"]:
+            names = [s.name for s in lib.scan() if s.test.exists()]  # vendors have no tests
+        else:
+            names = rest
         failed = 0
         for name in names:
             result = lib.run_test(name)

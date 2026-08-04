@@ -1,0 +1,9 @@
+[submodule "vendor/anthropic-skills"]
+	path = vendor/anthropic-skills
+	url = https://github.com/anthropics/skills
+[submodule "vendor/superpowers-skills"]
+	path = vendor/superpowers-skills
+	url = https://github.com/obra/superpowers-skills
+[submodule "vendor/business-skills"]
+	path = vendor/business-skills
+	url = https://github.com/alirezarezvani/claude-skills
