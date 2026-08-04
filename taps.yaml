@@ -1,0 +1,6 @@
+# Skill roots, searched in order; first root wins name collisions.
+# Add per-company overlays here (they stay in their own repos).
+roots:
+  - /Users/dylansnow/Work/skills-core/skills
+  # - /Users/dylansnow/Work/dealright/skills
+  # - /Users/dylansnow/Work/varangian/skills
